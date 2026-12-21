@@ -59,15 +59,17 @@
     <label class="file" for="file">📂 Abrir video del iPhone (Fotos o Archivos)</label>
     <input type="file" id="file" accept="video/*">
     <div id="chosen"></div>
-    <p class="help" style="margin:12px 0 6px">…o pega un enlace directo a un .mp4 / .m3u8:</p>
+    <p class="help" style="margin:12px 0 6px">…o pega un enlace directo a un .mp4 / .m3u8 (también lo puedes escribir adentro con el teclado):</p>
     <input type="url" id="url" placeholder="https://…/pelicula.mp4" autocomplete="off">
   </div>
 
   <div class="card">
     <h2>2. Entra al cine</h2>
-    <button id="go" disabled>Entrar al cine</button>
+    <button id="go">Entrar al cine</button>
     <p id="msg"></p>
     <p class="help">Pon el iPhone en el visor <b>con el botón de encendido hacia arriba</b>. Ya adentro:<br>
+      <b>Mira un botón</b> y déjalo quieto un momento: se pulsa solo (o toca el touchpad).<br>
+      <b>Mira hacia abajo</b> para ver los controles y el teclado.<br>
       <b>Un toque</b> en el touchpad: pausa / sigue.<br>
       <b>Doble toque</b>: centrar la pantalla frente a ti.<br>
       <b>Deslizar con el dedo apretado</b>: adelantar / atrasar.</p>
@@ -77,6 +79,7 @@
     <h2>Ajustes del visor</h2>
     <div class="row"><span>Ambiente</span>
       <select id="env"><option value="cabana">Cabaña con chimenea</option><option value="cine">Sala de cine</option><option value="vacio">Vacío</option></select><span></span></div>
+    <div class="row"><span>Mirar para pulsar (s)</span><input type="range" id="dwell" min="0" max="3" step="0.1"><output id="dwell-v"></output></div>
     <div class="row"><span>Tipo de video</span>
       <select id="videoMode"><option value="2d">Normal (2D)</option><option value="sbs">3D lado a lado</option><option value="tb">3D arriba/abajo</option></select><span></span></div>
     <div class="row"><span>Tamaño pantalla</span><input type="range" id="screenSize" min="0.5" max="2.5" step="0.05"><output id="screenSize-v"></output></div>

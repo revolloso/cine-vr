@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { ENVS } from './envs.js';
+import { makeControls, makeKeyboard, makeReticle } from './ui.js';
 
 // ---------- Ajustes (perfil del visor) ----------
 const DEFAULTS = {
@@ -13,6 +14,7 @@ const DEFAULTS = {
   screenSize: 1,    // multiplicador del tamaño de la pantalla de cine
   videoMode: '2d',  // 2d | sbs | tb
   env: 'cabana',    // cabana | cine | vacio
+  dwell: 1.2,       // segundos mirando un botón para pulsarlo (0 = apagado)
 };
 const KEY = 'cine-gearvr-ajustes-v1';
 const S = Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem(KEY) || '{}'));
@@ -205,6 +207,7 @@ function frame() {
   requestAnimationFrame(frame);
   updateHead();
   env.update(performance.now() / 1000, !video.paused);
+  updateGaze(performance.now());
   screenMat.uniforms.mode.value = { '2d': 0, sbs: 1, tb: 2 }[S.videoMode];
   const W = canvas.width, H = canvas.height;
   renderer.setRenderTarget(null);
@@ -236,6 +239,8 @@ function updateHud() {
 // ---------- Controles: touchpad del visor (llega como clics del puntero) ----------
 let lastTap = 0, tapTimer = null;
 canvas.addEventListener('click', () => {
+  showControlsUntil = performance.now() + 4000;
+  if (gazeHit) { activate(gazeHit); return; }
   const now = performance.now();
   if (now - lastTap < 350) { clearTimeout(tapTimer); recenter(); lastTap = 0; return; }
   lastTap = now;
@@ -260,12 +265,97 @@ canvas.addEventListener('pointermove', (e) => {
 canvas.addEventListener('pointerup', () => { dragX = null; });
 addEventListener('keydown', (e) => {
   if (!running) return;
+  if (keyboardOpen) return;
   if (e.key === 'Escape' || e.key === 'Backspace' || e.key === 'BrowserBack') exitCinema();
   else if (e.key === ' ' || e.key === 'Enter') togglePlay();
   else if (e.key === 'ArrowRight') video.currentTime += 10;
   else if (e.key === 'ArrowLeft') video.currentTime -= 10;
   else if (e.key === 'c') recenter();
 });
+
+
+// ---------- Mirar para pulsar (gaze + dwell) ----------
+const ENV_ORDER = ['cabana', 'cine', 'vacio'];
+const ENV_NAMES = { cabana: 'Cabaña', cine: 'Sala de cine', vacio: 'Vacío' };
+let showControlsUntil = 0, keyboardOpen = false;
+const controls = makeControls({
+  isPlaying: () => !video.paused,
+  toggle: togglePlay,
+  back10: () => { video.currentTime = Math.max(0, video.currentTime - 10); },
+  fwd10: () => { video.currentTime = Math.min(video.duration || 0, video.currentTime + 10); },
+  recenter: () => recenter(),
+  smaller: () => { S.screenSize = Math.max(0.4, +(S.screenSize - 0.1).toFixed(2)); save(); layoutScreen(); },
+  bigger: () => { S.screenSize = Math.min(3, +(S.screenSize + 0.1).toFixed(2)); save(); layoutScreen(); },
+  nextEnv: () => { S.env = ENV_ORDER[(ENV_ORDER.indexOf(S.env) + 1) % ENV_ORDER.length]; save(); setEnv(S.env); $('env').value = S.env; flash(ENV_NAMES[S.env]); },
+  keyboard: () => { keyboardOpen = true; },
+  exit: () => exitCinema(),
+  time: () => ({ frac: video.duration ? video.currentTime / video.duration : 0, text: fmt(video.currentTime) + ' / ' + fmt(video.duration) }),
+});
+controls.mesh.position.set(0, -0.62, -1.8);
+controls.mesh.rotation.x = -0.28;
+scene.add(controls.mesh);
+
+const keyboard = makeKeyboard({
+  onEnter: (text) => {
+    let url = text.trim(); if (!url) return;
+    if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
+    keyboardOpen = false;
+    video.crossOrigin = 'anonymous'; video.src = url; currentName = url;
+    video.play().catch(() => flash('Toca para reproducir'));
+    flash('Cargando…');
+  },
+  onClose: () => { keyboardOpen = false; },
+});
+keyboard.mesh.position.set(0, -0.15, -1.9);
+keyboard.mesh.rotation.x = -0.08;
+scene.add(keyboard.mesh);
+
+const reticle = makeReticle();
+scene.add(reticle);
+const raycaster = new THREE.Raycaster();
+const gazeDir = new THREE.Vector3();
+let gazeHit = null, gazeStart = 0, lastTimeDraw = 0;
+
+function activate(hit) {
+  hit.fn?.();
+  hit.panel.dirty = true; controls.dirty = true;
+  gazeStart = performance.now() + 400; // pausa antes de poder repetir
+  showControlsUntil = performance.now() + 4000;
+}
+
+function updateGaze(now) {
+  gazeDir.set(0, 0, -1).applyQuaternion(head.quaternion);
+  const lookingDown = gazeDir.y < -0.12;
+  controls.mesh.visible = !keyboardOpen && (video.paused || !video.src || lookingDown || now < showControlsUntil);
+  keyboard.mesh.visible = keyboardOpen;
+  const panels = [controls, keyboard].filter((p) => p.mesh.visible);
+  raycaster.set(head.position, gazeDir);
+  const hits = raycaster.intersectObjects(panels.map((p) => p.mesh), false);
+  let hitBtn = null, dist = 3;
+  if (hits.length) {
+    const h = hits[0]; dist = h.distance;
+    const panel = h.object.userData.panel;
+    const b = panel.buttonAt(h.uv);
+    if (b) hitBtn = { ...b, panel, ref: b };
+    panels.forEach((p) => p.setHover(p === panel ? b : null));
+  } else panels.forEach((p) => p.setHover(null));
+
+  if ((hitBtn && hitBtn.ref) !== (gazeHit && gazeHit.ref)) { gazeHit = hitBtn; gazeStart = now; }
+  let progress = 0;
+  if (gazeHit && S.dwell > 0) {
+    progress = Math.max(0, (now - gazeStart) / (S.dwell * 1000));
+    if (progress >= 1) { activate(gazeHit); progress = 0; }
+  }
+  reticle.visible = panels.length > 0;
+  reticle.position.copy(gazeDir).multiplyScalar(dist - 0.02);
+  reticle.quaternion.copy(head.quaternion);
+  const sz = 0.035 * dist; reticle.scale.set(sz, sz, sz);
+  reticle.material.uniforms.progress.value = Math.min(progress, 1);
+  reticle.material.uniforms.hot.value = gazeHit ? 1 : 0;
+
+  if (now - lastTimeDraw > 500) { controls.dirty = true; lastTimeDraw = now; }
+  controls.redraw(); keyboard.redraw();
+}
 
 // ---------- Menú ----------
 function bindSetting(id, key, parse = parseFloat) {
@@ -278,6 +368,7 @@ bindSetting('ipd', 'ipd'); bindSetting('lensDist', 'lensDist'); bindSetting('k1'
 bindSetting('vOffset', 'vOffset'); bindSetting('fov', 'fov'); bindSetting('screenSize', 'screenSize');
 bindSetting('videoMode', 'videoMode', String);
 bindSetting('env', 'env', String);
+bindSetting('dwell', 'dwell');
 $('env').addEventListener('change', () => setEnv(S.env));
 $('reset').addEventListener('click', () => { Object.assign(S, DEFAULTS); save(); location.reload(); });
 
@@ -291,7 +382,7 @@ $('file').addEventListener('change', (e) => {
   $('chosen').textContent = '🎬 ' + f.name;
   $('go').disabled = false;
 });
-$('url').addEventListener('input', () => { $('go').disabled = !$('url').value.trim() && !video.src; });
+
 
 video.addEventListener('loadedmetadata', layoutScreen);
 video.addEventListener('playing', () => { screenMat.uniforms.hasVideo.value = 1; });
@@ -332,4 +423,4 @@ if (!standalone && /iPhone|iPad/.test(navigator.userAgent)) $('a2hs').hidden = f
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => { });
 
 // Para pruebas
-window.__cine = { S, video, enterCinema, exitCinema, renderer, head, recenter };
+window.__cine = { S, video, enterCinema, exitCinema, renderer, head, recenter, openKeyboard: () => { keyboardOpen = true; } };
