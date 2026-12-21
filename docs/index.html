@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Cine VR">
+<meta name="theme-color" content="#000000">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<title>Cine VR</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #000; color: #eee; font: 16px/1.4 -apple-system, system-ui, sans-serif; }
+  body.vr { overflow: hidden; touch-action: none; }
+  #c { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
+  #menu { max-width: 560px; margin: 0 auto; padding: max(20px, env(safe-area-inset-top)) 20px 40px; }
+  h1 { font-size: 28px; margin: 8px 0 4px; }
+  .sub { color: #999; margin: 0 0 20px; }
+  .card { background: #15151a; border-radius: 14px; padding: 16px; margin: 14px 0; }
+  .card h2 { font-size: 16px; margin: 0 0 10px; color: #ccc; }
+  label.file { display: block; text-align: center; padding: 16px; border: 2px dashed #444; border-radius: 12px; cursor: pointer; }
+  input[type=file] { display: none; }
+  input[type=url] { width: 100%; padding: 12px; border-radius: 10px; border: 1px solid #333; background: #000; color: #eee; font-size: 16px; }
+  button { font: inherit; border: 0; border-radius: 12px; padding: 14px 18px; cursor: pointer; }
+  #go { width: 100%; background: #e50914; color: #fff; font-size: 20px; font-weight: 600; margin-top: 8px; }
+  #go:disabled { background: #444; color: #888; }
+  #reset { background: #2a2a30; color: #ccc; font-size: 14px; padding: 8px 12px; }
+  .row { display: grid; grid-template-columns: 1fr 2fr 44px; gap: 10px; align-items: center; margin: 8px 0; font-size: 14px; }
+  .row input[type=range] { width: 100%; }
+  .row output { text-align: right; color: #aaa; font-variant-numeric: tabular-nums; }
+  select { font: inherit; padding: 8px; border-radius: 8px; background: #000; color: #eee; border: 1px solid #333; }
+  #chosen { margin-top: 8px; color: #8f8; word-break: break-all; }
+  #msg { color: #fc6; min-height: 1em; }
+  .help { color: #999; font-size: 14px; }
+  .help b { color: #ddd; }
+  #a2hs { background: #2b2410; color: #fd8; }
+  #hud { position: fixed; inset: 0; pointer-events: none; transition: opacity .3s; }
+  #hud span { position: absolute; bottom: 22%; transform: translateX(-50%); background: rgba(0,0,0,.7); padding: 4px 10px; border-radius: 8px; font-size: 13px; white-space: nowrap; }
+  #hud span:empty { display: none; }
+  #back { position: fixed; top: 6px; left: 50%; transform: translateX(-50%); background: rgba(255,255,255,.08); color: #888; padding: 4px 10px; font-size: 12px; z-index: 5; }
+  body:not(.vr) #back { display: none; }
+</style>
+</head>
+<body>
+<div id="menu">
+  <h1>🎬 Cine VR</h1>
+  <p class="sub">Una pantalla gigante para tu Gear VR con el iPhone.</p>
+
+  <div class="card" id="a2hs" hidden>
+    Para verlo en pantalla completa: toca <b>Compartir</b> → <b>Agregar a inicio</b> y abre <b>Cine VR</b> desde el ícono.
+  </div>
+
+  <div class="card">
+    <h2>1. Elige un video</h2>
+    <label class="file" for="file">📂 Abrir video del iPhone (Fotos o Archivos)</label>
+    <input type="file" id="file" accept="video/*">
+    <div id="chosen"></div>
+    <p class="help" style="margin:12px 0 6px">…o pega un enlace directo a un .mp4 / .m3u8:</p>
+    <input type="url" id="url" placeholder="https://…/pelicula.mp4" autocomplete="off">
+  </div>
+
+  <div class="card">
+    <h2>2. Entra al cine</h2>
+    <button id="go" disabled>Entrar al cine</button>
+    <p id="msg"></p>
+    <p class="help">Pon el iPhone en el visor <b>con el botón de encendido hacia arriba</b>. Ya adentro:<br>
+      <b>Un toque</b> en el touchpad: pausa / sigue.<br>
+      <b>Doble toque</b>: centrar la pantalla frente a ti.<br>
+      <b>Deslizar con el dedo apretado</b>: adelantar / atrasar.</p>
+  </div>
+
+  <div class="card">
+    <h2>Ajustes del visor</h2>
+    <div class="row"><span>Tipo de video</span>
+      <select id="videoMode"><option value="2d">Normal (2D)</option><option value="sbs">3D lado a lado</option><option value="tb">3D arriba/abajo</option></select><span></span></div>
+    <div class="row"><span>Tamaño pantalla</span><input type="range" id="screenSize" min="0.5" max="2.5" step="0.05"><output id="screenSize-v"></output></div>
+    <div class="row"><span>Entre lentes (mm)</span><input type="range" id="ipd" min="54" max="72" step="0.5"><output id="ipd-v"></output></div>
+    <div class="row"><span>Lente-pantalla (mm)</span><input type="range" id="lensDist" min="30" max="50" step="0.5"><output id="lensDist-v"></output></div>
+    <div class="row"><span>Altura lentes (mm)</span><input type="range" id="vOffset" min="-10" max="10" step="0.5"><output id="vOffset-v"></output></div>
+    <div class="row"><span>Distorsión k1</span><input type="range" id="k1" min="0" max="0.6" step="0.01"><output id="k1-v"></output></div>
+    <div class="row"><span>Distorsión k2</span><input type="range" id="k2" min="0" max="0.6" step="0.01"><output id="k2-v"></output></div>
+    <div class="row"><span>Campo visión (°)</span><input type="range" id="fov" min="35" max="60" step="1"><output id="fov-v"></output></div>
+    <button id="reset">Restaurar perfil Gear VR</button>
+  </div>
+  <p class="help">Funciona con videos sin protección (tuyos, descargados, de Plex/Jellyfin, etc.). Netflix, Disney+ y similares no se pueden meter aquí: su protección anticopia no deja que otra app dibuje su video.</p>
+</div>
+
+<canvas id="c" hidden></canvas>
+<div id="hud" hidden><span></span><span></span></div>
+<button id="back">salir</button>
+<script type="module" src="app.js"></script>
+</body>
+</html>

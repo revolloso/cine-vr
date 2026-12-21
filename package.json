@@ -1,0 +1,10 @@
+{
+  "name": "cine-vr",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild src/main.js --bundle --minify --format=esm --outfile=docs/app.js && cp src/index.html docs/index.html"
+  },
+  "dependencies": { "three": "^0.188.0" },
+  "devDependencies": { "esbuild": "^0.28.2" }
+}
