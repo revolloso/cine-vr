@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { ENVS } from './envs.js';
 
 // ---------- Ajustes (perfil del visor) ----------
 const DEFAULTS = {
@@ -11,6 +12,7 @@ const DEFAULTS = {
   mmPerPx: 0,       // 0 = autodetectar
   screenSize: 1,    // multiplicador del tamaño de la pantalla de cine
   videoMode: '2d',  // 2d | sbs | tb
+  env: 'cabana',    // cabana | cine | vacio
 };
 const KEY = 'cine-gearvr-ajustes-v1';
 const S = Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem(KEY) || '{}'));
@@ -41,9 +43,6 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.autoClear = false;
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x050507);
-scene.fog = new THREE.Fog(0x050507, 8, 30);
-
 const videoTex = new THREE.VideoTexture(video);
 videoTex.colorSpace = THREE.SRGBColorSpace;
 videoTex.minFilter = THREE.LinearFilter;
@@ -67,39 +66,31 @@ const screenMat = new THREE.ShaderMaterial({
 const screenMesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), screenMat);
 scene.add(screenMesh);
 
-// Marco y brillo detrás
-const glow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: 0x223, transparent: true, opacity: 0.35 }));
-scene.add(glow);
-
-// Piso y butacas sencillas
-const floor = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), new THREE.MeshStandardMaterial({ color: 0x111116, roughness: 0.9 }));
-floor.rotation.x = -Math.PI / 2; floor.position.y = -1.2;
-scene.add(floor);
-const seatMat = new THREE.MeshStandardMaterial({ color: 0x3a0d12, roughness: 0.8 });
-const seatGeo = new THREE.BoxGeometry(0.55, 0.9, 0.5);
-for (let row = 1; row <= 3; row++) for (let i = -6; i <= 6; i++) {
-  if (row === 1 && Math.abs(i) < 1) continue;
-  const s = new THREE.Mesh(seatGeo, seatMat);
-  s.position.set(i * 0.65, -1.2 + 0.45 - row * 0.25, -row * 1.1 + 0.6);
-  scene.add(s);
+// Ambiente (cabaña, cine, vacío)
+let env = null;
+function setEnv(name) {
+  if (env) { scene.remove(env.group); env.group.traverse((o) => { o.geometry?.dispose(); }); }
+  env = (ENVS[name] || ENVS.cabana)();
+  scene.add(env.group);
+  scene.background = new THREE.Color(env.background);
+  scene.fog = env.fog ? new THREE.Fog(env.background, env.fog[0], env.fog[1]) : null;
+  layoutScreen();
 }
-const ambient = new THREE.AmbientLight(0xffffff, 0.15); scene.add(ambient);
-const screenLight = new THREE.PointLight(0xffffff, 6, 25, 1.5); scene.add(screenLight);
 
 function layoutScreen() {
+  if (!env) return;
   const aspect = video.videoWidth && video.videoHeight
     ? (S.videoMode === 'sbs' ? video.videoWidth / 2 / video.videoHeight
       : S.videoMode === 'tb' ? video.videoWidth / (video.videoHeight / 2)
       : video.videoWidth / video.videoHeight)
     : 16 / 9;
-  const w = 9 * S.screenSize, h = w / aspect;
+  const sc = env.screen;
+  const w = sc.width * S.screenSize, h = w / aspect;
   screenMesh.scale.set(w, h, 1);
-  screenMesh.position.set(0, 0.6, -8);
-  glow.scale.set(w * 1.06, h * 1.08, 1);
-  glow.position.set(0, 0.6, -8.02);
-  screenLight.position.set(0, 0.6, -6);
+  screenMesh.position.set(sc.x, sc.y, sc.z);
+  env.frame?.(w, h, sc.x, sc.y, sc.z);
 }
-layoutScreen();
+setEnv(S.env);
 
 // ---------- Cámaras estéreo ----------
 const head = new THREE.Object3D(); scene.add(head);
@@ -213,6 +204,7 @@ function frame() {
   if (!running) return;
   requestAnimationFrame(frame);
   updateHead();
+  env.update(performance.now() / 1000, !video.paused);
   screenMat.uniforms.mode.value = { '2d': 0, sbs: 1, tb: 2 }[S.videoMode];
   const W = canvas.width, H = canvas.height;
   renderer.setRenderTarget(null);
@@ -285,6 +277,8 @@ function bindSetting(id, key, parse = parseFloat) {
 bindSetting('ipd', 'ipd'); bindSetting('lensDist', 'lensDist'); bindSetting('k1', 'k1'); bindSetting('k2', 'k2');
 bindSetting('vOffset', 'vOffset'); bindSetting('fov', 'fov'); bindSetting('screenSize', 'screenSize');
 bindSetting('videoMode', 'videoMode', String);
+bindSetting('env', 'env', String);
+$('env').addEventListener('change', () => setEnv(S.env));
 $('reset').addEventListener('click', () => { Object.assign(S, DEFAULTS); save(); location.reload(); });
 
 let currentName = '';
